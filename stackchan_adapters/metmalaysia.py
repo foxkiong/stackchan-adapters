@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-DEFAULT_MET_WARNING_URL = "https://api.data.gov.my/weather/warning"
+DEFAULT_MET_WARNING_URL = "https://api.data.gov.my/weather/warning/"
 
 
 @dataclass(frozen=True)
@@ -120,7 +120,7 @@ class MetMalaysiaClient:
     ) -> None:
         self.warning_url = warning_url
         self._owns_client = http_client is None
-        self._client = http_client or httpx.AsyncClient(timeout=8.0)
+        self._client = http_client or httpx.AsyncClient(timeout=8.0, follow_redirects=True)
 
     async def close(self) -> None:
         if self._owns_client:

@@ -45,7 +45,7 @@ def verify_loyverse_signature(raw_body: bytes, signature_header: str | None, web
 def parse_receipt_webhook(
     payload: dict[str, Any],
     *,
-    trigger_payment_keywords: tuple[str, ...] = ("duitnow", "tng", "touch", "qr", "ewallet"),
+    trigger_payment_keywords: tuple[str, ...] = ("online", "duitnow", "tng", "touch", "qr", "ewallet"),
 ) -> list[LoyverseReceiptEvent]:
     """Extract qualifying SALE receipts from a Loyverse receipts.update webhook payload."""
     receipts_raw = payload.get("receipts")
