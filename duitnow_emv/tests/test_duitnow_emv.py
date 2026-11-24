@@ -62,6 +62,31 @@ def test_static_payload_inspection_and_roundtrip() -> None:
     assert info.amount is None
 
 
+def test_paynet_malaysia_format_02_is_recognized_as_duitnow() -> None:
+    """Real Malaysian PayNet DuitNow QRs use Tag 00 = '02' (000202) as well as '01'."""
+    acct = encode_tlv([TLVField("00", "MY.COM.PAYNET.TEST"), TLVField("01", "MERCHANT00001234")])
+    prefix = (
+        encode_tlv(
+            [
+                TLVField("00", "02"),
+                TLVField("01", "11"),
+                TLVField("26", acct),
+                TLVField("52", "5814"),
+                TLVField("53", "458"),
+                TLVField("58", "MY"),
+                TLVField("59", "REAL CAFE"),
+                TLVField("60", "MY"),
+            ]
+        )
+        + "6304"
+    )
+    qr = prefix + crc16_ccitt_false(prefix)
+    info = inspect_duitnow_qr(qr)
+    assert info.crc_valid is True
+    assert info.payload_format == "02"
+    assert info.is_malaysia_duitnow is True
+
+
 def test_tc001_build_dynamic_qr_switches_tag01_inserts_tag54_and_recalculates_crc() -> None:
     """TC-001: Tag 01->12, Tag 54='28.50', valid Tag 63 CRC16, canonical tag ordering."""
     static_qr = _make_synthetic_duitnow_static()

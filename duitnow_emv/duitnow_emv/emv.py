@@ -136,7 +136,7 @@ def inspect_duitnow_qr(payload: str) -> DuitNowInspection:
     currency = by_tag.get("53", "")
     country = by_tag.get("58", "")
     is_my_duitnow = (
-        by_tag.get("00") == "01"
+        by_tag.get("00") in ("01", "02")
         and currency == MYR_CURRENCY_CODE
         and country.upper() == MY_COUNTRY_CODE
         and len(merchant_tags) > 0
