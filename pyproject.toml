@@ -1,7 +1,7 @@
 [project]
 name = "stackchan-adapters"
 version = "0.2.0"
-description = "Open-source reusable adapters for stackchan-brain: DuitNow EMV, Loyverse POS, LAN ESC/POS TCP:9100 listener, Android payment relay, and METMalaysia/RSS feeds."
+description = "Open-source reusable adapters for stackchan-brain: DuitNow EMV, Loyverse POS, Android payment relay, and METMalaysia/RSS feeds."
 requires-python = ">=3.12"
 license = { text = "MIT" }
 dependencies = [
