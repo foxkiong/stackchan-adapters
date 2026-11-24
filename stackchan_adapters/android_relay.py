@@ -9,6 +9,44 @@ from typing import Any
 _AMOUNT_RE = re.compile(r"(?:RM|MYR)\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)", re.IGNORECASE)
 _SENDER_RE = re.compile(r"(?:from|daripada|来自)\s+([A-Za-z0-9\u4e00-\u9fff ._-]{2,40})", re.IGNORECASE)
 
+_REJECT_KEYWORDS = (
+    "you paid",
+    "paid to",
+    "you sent",
+    "sent to",
+    "transferred to",
+    "debited",
+    "deducted",
+    "withdrawal",
+    "cashback",
+    "voucher",
+    "promo",
+    "chance to win",
+    "win rm",
+    "reload",
+    "top up",
+    "bill payment",
+    "bayar kepada",
+    "ditolak",
+)
+
+_INCOMING_KEYWORDS = (
+    "received",
+    "credited",
+    "incoming",
+    "payment received",
+    "payment of",
+    "duitnow qr payment",
+    "diterima",
+    "terima",
+    "menerima",
+    "dikreditkan",
+    "masuk",
+    "收到",
+    "入账",
+    "收款",
+)
+
 
 @dataclass(frozen=True)
 class ParsedPaymentNotification:
@@ -19,17 +57,26 @@ class ParsedPaymentNotification:
 
 
 def parse_payment_notification(payload: dict[str, Any]) -> ParsedPaymentNotification | None:
-    """Extract MYR payment amount and source from an Android Tasker/MacroDroid/NotificationRelay POST."""
-    raw_text = str(payload.get("text") or payload.get("message") or "").strip()
+    """Extract incoming MYR payment amount and source from an Android MacroDroid/Tasker POST."""
+    title = str(payload.get("title") or "").strip()
+    body = str(payload.get("text") or payload.get("message") or "").strip()
+    raw_text = " ".join(part for part in (title, body) if part).strip()
     amount: float | None = None
+    explicit_amount = False
 
     if payload.get("amount") is not None:
         try:
             amount = round(float(payload["amount"]), 2)
+            explicit_amount = True
         except (TypeError, ValueError):
             amount = None
 
     if amount is None and raw_text:
+        lower_raw = raw_text.lower()
+        if any(bad in lower_raw for bad in _REJECT_KEYWORDS):
+            return None
+        if not any(good in lower_raw for good in _INCOMING_KEYWORDS):
+            return None
         m = _AMOUNT_RE.search(raw_text)
         if m:
             amount = round(float(m.group(1).replace(",", "")), 2)
@@ -40,14 +87,28 @@ def parse_payment_notification(payload: dict[str, Any]) -> ParsedPaymentNotifica
     lower = (str(payload.get("app", "")) + " " + raw_text).lower()
     if "touch" in lower or "tng" in lower:
         provider = "tng_ewallet"
-    elif "duitnow" in lower:
-        provider = "duitnow"
     elif "maybank" in lower or "mae" in lower:
         provider = "maybank_mae"
+    elif "duitnow" in lower:
+        provider = "duitnow"
+    elif "cimb" in lower:
+        provider = "cimb"
+    elif "public bank" in lower or "pbe" in lower:
+        provider = "public_bank"
+    elif "hong leong" in lower or "hlb" in lower:
+        provider = "hlb"
+    elif "rhb" in lower:
+        provider = "rhb"
+    elif "gxbank" in lower:
+        provider = "gxbank"
+    elif "boost" in lower:
+        provider = "boost"
+    elif "grab" in lower:
+        provider = "grabpay"
     else:
         provider = "bank_relay"
 
-    sm = _SENDER_RE.search(raw_text)
+    sm = _SENDER_RE.search(raw_text) if not explicit_amount or raw_text else None
     sender = sm.group(1).strip() if sm else ""
     return ParsedPaymentNotification(amount=amount, provider_hint=provider, sender=sender, raw_text=raw_text)
 
