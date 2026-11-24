@@ -1,0 +1,18 @@
+[project]
+name = "duitnow-emv"
+version = "0.1.0"
+description = "Pure-Python, zero-dependency EMVCo Merchant-Presented Mode (MPM) TLV & DuitNow QR payload builder/validator."
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = []
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["duitnow_emv*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
