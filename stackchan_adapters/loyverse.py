@@ -55,7 +55,7 @@ def parse_receipt_webhook(
     events: list[LoyverseReceiptEvent] = []
     for rec in receipts_raw or []:
         rec_type = str(rec.get("receipt_type", "SALE")).upper()
-        if rec_type != "SALE":
+        if rec_type != "SALE" or rec.get("cancelled_at"):
             continue
         payments = rec.get("payments") or []
         pay_names = tuple(str(p.get("name") or p.get("type") or "") for p in payments)
