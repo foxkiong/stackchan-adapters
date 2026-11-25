@@ -93,7 +93,7 @@ class LoyverseClient:
         self.api_token = api_token
         self.base_url = base_url.rstrip("/")
         self._owns_client = http_client is None
-        self._client = http_client or httpx.AsyncClient(timeout=8.0)
+        self._client = http_client or httpx.AsyncClient(timeout=25.0)
 
     async def close(self) -> None:
         if self._owns_client:
