@@ -115,35 +115,54 @@ class LoyverseClient:
         except Exception:
             pass
 
-        items_resp = await self._client.get(f"{self.base_url}/items", headers=headers)
-        items_resp.raise_for_status()
+        all_raw_items: list[dict[str, Any]] = []
+        cursor: str | None = None
+        for _ in range(20):  # Up to 5,000 items safely bounded
+            params: dict[str, Any] = {"limit": 250}
+            if cursor:
+                params["cursor"] = cursor
+            items_resp = await self._client.get(f"{self.base_url}/items", params=params, headers=headers)
+            items_resp.raise_for_status()
+            body = items_resp.json()
+            all_raw_items.extend(body.get("items", []))
+            cursor = body.get("cursor")
+            if not cursor:
+                break
 
         catalog: list[CatalogItem] = []
-        for raw in items_resp.json().get("items", []):
-            variants = raw.get("variants") or [{}]
-            v0 = variants[0]
-            stores = v0.get("stores") or []
-            available = True
-            price = float(v0.get("default_price") or 0.0)
-            if stores:
-                available = any(bool(s.get("available_for_sale", True)) for s in stores)
-                if price <= 0 and stores[0].get("price") is not None:
-                    price = float(stores[0]["price"])
-
-            name = str(raw.get("item_name") or "Item")
+        for raw in all_raw_items:
+            base_name = str(raw.get("item_name") or "Item").strip()
             cat_id = str(raw.get("category_id") or "")
             category = str(raw.get("category_name") or cat_map.get(cat_id) or "Menu")
             desc = str(raw.get("description") or "").strip()
+            variants = raw.get("variants") or [{}]
 
-            catalog.append(
-                CatalogItem(
-                    item_id=str(raw["id"]),
-                    name=name,
-                    category=category,
-                    price=round(price, 2),
-                    available=available,
-                    description=desc,
-                    aliases=(name.lower(),),
+            for idx, var in enumerate(variants):
+                stores = var.get("stores") or []
+                available = True
+                # Store-level price in Loyverse overrides default_price when explicitly set
+                store_price = stores[0].get("price") if stores else None
+                if store_price is not None:
+                    price = float(store_price)
+                else:
+                    price = float(var.get("default_price") or 0.0)
+                if stores:
+                    available = any(bool(s.get("available_for_sale", True)) for s in stores)
+
+                opt_parts = [str(var.get(k) or "").strip() for k in ("option1_value", "option2_value", "option3_value")]
+                opt_suffix = " ".join(p for p in opt_parts if p)
+                name = f"{base_name} ({opt_suffix})" if (len(variants) > 1 and opt_suffix) else base_name
+                item_id = str(var.get("variant_id") or f"{raw['id']}-{idx}") if len(variants) > 1 else str(raw["id"])
+
+                catalog.append(
+                    CatalogItem(
+                        item_id=item_id,
+                        name=name,
+                        category=category,
+                        price=round(price, 2),
+                        available=available,
+                        description=desc,
+                        aliases=(name.lower(), base_name.lower()),
+                    )
                 )
-            )
         return catalog
