@@ -56,7 +56,12 @@ class ParsedPaymentNotification:
     raw_text: str
 
 
-def parse_payment_notification(payload: dict[str, Any]) -> ParsedPaymentNotification | None:
+def parse_payment_notification(
+    payload: dict[str, Any],
+    *,
+    incoming_keywords: tuple[str, ...] = _INCOMING_KEYWORDS,
+    reject_keywords: tuple[str, ...] = _REJECT_KEYWORDS,
+) -> ParsedPaymentNotification | None:
     """Extract incoming MYR payment amount and source from an Android MacroDroid/Tasker POST."""
     title = str(payload.get("title") or "").strip()
     body = str(payload.get("text") or payload.get("message") or "").strip()
@@ -73,9 +78,9 @@ def parse_payment_notification(payload: dict[str, Any]) -> ParsedPaymentNotifica
 
     if amount is None and raw_text:
         lower_raw = raw_text.lower()
-        if any(bad in lower_raw for bad in _REJECT_KEYWORDS):
+        if any(bad in lower_raw for bad in reject_keywords):
             return None
-        if not any(good in lower_raw for good in _INCOMING_KEYWORDS):
+        if not any(good in lower_raw for good in incoming_keywords):
             return None
         m = _AMOUNT_RE.search(raw_text)
         if m:

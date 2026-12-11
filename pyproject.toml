@@ -1,6 +1,6 @@
 [project]
 name = "stackchan-adapters"
-version = "0.3.0"
+version = "0.3.1"
 description = "Open-source Python adapters for DuitNow EMVCo QR, virtual LAN ESC/POS receipt printers, Loyverse POS, Android payment notification relays, METMalaysia alerts, and Spotify Connect."
 readme = "README.md"
 requires-python = ">=3.11"

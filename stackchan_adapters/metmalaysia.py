@@ -36,11 +36,14 @@ class NewsItem:
 def parse_metmalaysia_warnings(
     records: list[dict[str, Any]],
     *,
-    target_regions: tuple[str, ...] = ("perak", "manjung", "lumut", "pangkor", "selat melaka"),
+    target_regions: tuple[str, ...] | None = None,
 ) -> list[WeatherAlert]:
-    """Filter data.gov.my METMalaysia warning JSON strictly for target Malaysian regions."""
+    """Parse data.gov.my METMalaysia warning JSON, optionally filtering to specific regions.
+
+    When ``target_regions`` is omitted or empty, all valid warnings are returned nationwide.
+    """
     alerts: list[WeatherAlert] = []
-    targets_lower = tuple(r.lower() for r in target_regions)
+    targets_lower = tuple(r.lower() for r in (target_regions or ()) if r and r.strip())
 
     for rec in records:
         heading_en = str(rec.get("heading_en") or rec.get("heading_bm") or "").strip()
@@ -48,9 +51,12 @@ def parse_metmalaysia_warnings(
         instruction = str(rec.get("instruction_en") or "").strip()
         blob = f"{heading_en} {text_en} {instruction}".lower()
 
-        matched = tuple(r for r in targets_lower if r in blob)
-        if not matched:
-            continue
+        if targets_lower:
+            matched = tuple(r for r in targets_lower if r in blob)
+            if not matched:
+                continue
+        else:
+            matched = ()
 
         valid_from = str(rec.get("valid_from") or rec.get("warning_issue", {}).get("issued") or "")
         valid_to = str(rec.get("valid_to") or "")
@@ -129,7 +135,7 @@ class MetMalaysiaClient:
     async def fetch_warnings(
         self,
         *,
-        target_regions: tuple[str, ...] = ("perak", "manjung", "lumut", "pangkor", "selat melaka"),
+        target_regions: tuple[str, ...] | None = None,
     ) -> list[WeatherAlert]:
         resp = await self._client.get(self.warning_url)
         resp.raise_for_status()

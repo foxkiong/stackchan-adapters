@@ -235,7 +235,7 @@ class SpotifyConnectClient:
         if not devices:
             raise SpotifyAPIError(
                 "no_devices_online",
-                "No online Spotify Connect devices were found. Open Spotify or wake the cafe speaker first.",
+                "No online Spotify Connect devices were found. Open Spotify or wake the target speaker/device first.",
             )
 
         wanted_name = (device_name_override or self.device_name).strip().lower()

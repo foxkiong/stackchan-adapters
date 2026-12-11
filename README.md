@@ -9,19 +9,19 @@ Includes the zero-dependency `duitnow_emv` EMVCo MPM QR library bundled out of t
 Install directly from GitHub (bundles both `stackchan_adapters` and `duitnow_emv`):
 
 ```bash
-pip install "git+https://github.com/foxkiong/stackchan-adapters.git@v0.3.0"
+pip install "git+https://github.com/foxkiong/stackchan-adapters.git@v0.3.1"
 ```
 
 With optional Graphic-mode ESC/POS raster decoding (`pillow` + `numpy`):
 
 ```bash
-pip install "stackchan-adapters[escpos-ocr] @ git+https://github.com/foxkiong/stackchan-adapters.git@v0.3.0"
+pip install "stackchan-adapters[escpos-ocr] @ git+https://github.com/foxkiong/stackchan-adapters.git@v0.3.1"
 ```
 
 Need **only** the pure-Python zero-dependency DuitNow EMVCo QR library (`duitnow_emv`)?
 
 ```bash
-pip install "git+https://github.com/foxkiong/stackchan-adapters.git@v0.3.0#subdirectory=duitnow_emv"
+pip install "git+https://github.com/foxkiong/stackchan-adapters.git@v0.3.1#subdirectory=duitnow_emv"
 ```
 
 ## Included Modules
@@ -169,16 +169,69 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
+## Integrating Into Your Own Project
+
+Every adapter is framework-agnostic (no FastAPI, database, or Stack-chan dependency required). Choose the integration style that fits your team:
+
+```mermaid
+flowchart LR
+    POS["POS App (ESC/POS TCP 9100)"] --> ESC["VirtualEscposPrinterServer"]
+    PHONE["Android Relay (MacroDroid/Tasker)"] --> RELAY["parse_payment_notification"]
+    ESC --> APP["Your App (FastAPI / Flask / Kiosk / Robot)"]
+    RELAY --> APP
+    APP --> QR["DuitNowQRProvider / duitnow_emv"]
+    APP --> LOY["LoyverseClient"]
+    APP --> MET["MetMalaysiaClient"]
+    APP --> SP["SpotifyConnectClient"]
+```
+
+### Option 1: Pin in `pyproject.toml` (or point to your own fork)
+
+```toml
+[project]
+dependencies = [
+    "stackchan-adapters @ git+https://github.com/foxkiong/stackchan-adapters.git@v0.3.1",
+]
+```
+
+If you fork this repo to customize parsers or add your own POS/payment adapter, replace `foxkiong` with your GitHub username and pin a tag or commit SHA.
+
+### Option 2: Embed as a Git Submodule
+
+```bash
+git submodule add https://github.com/<your-username>/stackchan-adapters.git submodules/stackchan-adapters
+pip install -e "./submodules/stackchan-adapters"
+```
+
+Pull upstream fixes into your fork at any time:
+
+```bash
+git remote add upstream https://github.com/foxkiong/stackchan-adapters.git
+git fetch upstream && git merge upstream/main
+```
+
+### Option 3: Extend Without Modifying Library Internals
+
+- **Custom QR provider:** Implement the `PaymentQRProvider` protocol (`generate_qr(amount, reference) -> GeneratedPaymentQR`) to swap in PromptPay, PayNow, QRIS, or Stripe without changing your checkout flow.
+- **Shared HTTP pools & mocking:** Pass `http_client=httpx.AsyncClient(...)` into `LoyverseClient`, `MetMalaysiaClient`, or `SpotifyConnectClient` to reuse connection pools or inject `httpx.MockTransport` in tests.
+- **Custom OCR engine:** Pass `raster_ocr_fn` into `VirtualEscposPrinterServer` or `parse_escpos_bill`.
+- **Custom bank/eWallet notification rules:** Pass `incoming_keywords` and `reject_keywords` into `parse_payment_notification`.
+- **Nationwide vs regional weather:** Call `await met.fetch_warnings()` for all Malaysia warnings, or pass `target_regions=("penang", "kedah")` to filter.
+
 ## Runnable Examples
 
-See [examples/duitnow_qr_demo.py](examples/duitnow_qr_demo.py) and [examples/virtual_escpos_printer.py](examples/virtual_escpos_printer.py).
+- [examples/fastapi_pos_webhook_app.py](examples/fastapi_pos_webhook_app.py) — Full FastAPI app wiring Virtual ESC/POS Print Bill + DuitNow QR + Android Relay + Loyverse menu.
+- [examples/duitnow_qr_demo.py](examples/duitnow_qr_demo.py) — Inspect and generate static (Mode Z3) and dynamic Tag 54 (Mode Z1) DuitNow QR payloads.
+- [examples/virtual_escpos_printer.py](examples/virtual_escpos_printer.py) — Standalone TCP port 9100 virtual receipt printer listener.
 
-## Development & Tests
+## Development, Forking & Contributing
 
 ```bash
 pip install -e ".[dev]"
-pytest
+pytest -q
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for adapter design rules and PR guidelines, and [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ## License
 

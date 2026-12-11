@@ -1,4 +1,4 @@
-"""Open-source reusable community adapters for stackchan-brain."""
+"""Framework-agnostic open-source Python adapters (built for Stack-chan, usable standalone)."""
 
 from stackchan_adapters.android_relay import (
     ParsedPaymentNotification,

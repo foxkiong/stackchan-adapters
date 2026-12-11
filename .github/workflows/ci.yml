@@ -28,8 +28,10 @@ jobs:
           python -m pip install --upgrade pip build
           python -m pip install ".[dev]"
 
-      - name: Run unit tests
-        run: pytest -q
+      - name: Run unit tests & syntax-check examples
+        run: |
+          pytest -q
+          python -m py_compile examples/duitnow_qr_demo.py examples/virtual_escpos_printer.py examples/fastapi_pos_webhook_app.py
 
       - name: Verify clean wheel build and standalone imports
         run: |

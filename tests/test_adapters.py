@@ -93,6 +93,13 @@ def test_android_relay_parsing_filters_and_speech() -> None:
     assert parse_payment_notification({"text": "Touch 'n Go eWallet: You paid RM 28.50 to Cafe"}) is None
     assert parse_payment_notification({"text": "Win RM 50.00 cashback voucher today!"}) is None
 
+    # Custom keyword overrides allow adapting to other banks/languages cleanly
+    custom = parse_payment_notification(
+        {"text": "BankXYZ: RM 15.00 masuk akaun"},
+        incoming_keywords=("masuk akaun",),
+    )
+    assert custom is not None and custom.amount == 15.00
+
     assert "28 ringgit 50 sen" in format_ringgit_speech(28.50, language="en").lower()
     assert "28令吉50仙" in format_ringgit_speech(28.50, language="zh")
     assert "short of RM 3.50" in format_mismatch_speech(25.00, 28.50, language="en")
@@ -273,6 +280,10 @@ async def test_metmalaysia_warnings_and_rss_parser() -> None:
             "text_en": "Clear skies over Sabah.",
         },
     ]
+    # Nationwide mode (default when target_regions is omitted) returns all warnings
+    all_alerts = parse_metmalaysia_warnings(records)
+    assert len(all_alerts) == 2
+
     alerts = parse_metmalaysia_warnings(records, target_regions=("perak", "manjung"))
     assert len(alerts) == 1
     assert alerts[0].severity == "CRITICAL"
