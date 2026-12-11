@@ -1,0 +1,39 @@
+name: Publish to PyPI
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: "Which package to build and publish via PyPI Trusted Publishing"
+        required: true
+        default: "stackchan-adapters"
+        type: choice
+        options:
+          - stackchan-adapters
+          - duitnow-emv
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build distributions
+        run: |
+          python -m pip install --upgrade pip build
+          if [ "${{ inputs.package }}" = "duitnow-emv" ]; then
+            python -m build ./duitnow_emv --outdir dist
+          else
+            python -m build . --outdir dist
+          fi
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1

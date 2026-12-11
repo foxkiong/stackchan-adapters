@@ -439,6 +439,7 @@ class VirtualEscposPrinterServer:
         passthrough_host: str = "",
         passthrough_port: int = 9100,
         idle_read_timeout_s: float = 0.35,
+        raster_ocr_fn: Callable[[bytes], str] | None = None,
     ) -> None:
         self.host = host
         self.port = port
@@ -446,6 +447,7 @@ class VirtualEscposPrinterServer:
         self.passthrough_host = passthrough_host.strip()
         self.passthrough_port = int(passthrough_port or 9100)
         self.idle_read_timeout_s = idle_read_timeout_s
+        self.raster_ocr_fn = raster_ocr_fn
         self._server: asyncio.AbstractServer | None = None
         self.bound_port: int = 0
         self.last_error: str = ""
@@ -531,7 +533,12 @@ class VirtualEscposPrinterServer:
         if self.passthrough_host:
             asyncio.create_task(self._forward_passthrough(raw_bytes))
 
-        parsed = await asyncio.to_thread(parse_escpos_bill, raw_bytes, enable_raster_ocr=True)
+        parsed = await asyncio.to_thread(
+            parse_escpos_bill,
+            raw_bytes,
+            enable_raster_ocr=True,
+            raster_ocr_fn=self.raster_ocr_fn,
+        )
         if self.on_job is not None:
             await self.on_job(raw_bytes, peer_ip, parsed)
 

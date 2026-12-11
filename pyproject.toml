@@ -1,17 +1,74 @@
 [project]
 name = "stackchan-adapters"
-version = "0.2.0"
-description = "Open-source reusable adapters for stackchan-brain: DuitNow EMV, Loyverse POS, Android payment relay, and METMalaysia/RSS feeds."
-requires-python = ">=3.12"
-license = { text = "MIT" }
+version = "0.3.0"
+description = "Open-source Python adapters for DuitNow EMVCo QR, virtual LAN ESC/POS receipt printers, Loyverse POS, Android payment notification relays, METMalaysia alerts, and Spotify Connect."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "foxkiong" }]
+keywords = [
+    "stackchan",
+    "duitnow",
+    "emvco",
+    "qr",
+    "escpos",
+    "loyverse",
+    "pos",
+    "metmalaysia",
+    "spotify",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
 dependencies = [
     "httpx>=0.27.0",
 ]
 
+[project.optional-dependencies]
+escpos-ocr = [
+    "pillow>=10.0.0",
+    "numpy>=1.26.0",
+]
+all = [
+    "pillow>=10.0.0",
+    "numpy>=1.26.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.24.0",
+    "pillow>=10.0.0",
+    "numpy>=1.26.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/foxkiong/stackchan-adapters"
+Repository = "https://github.com/foxkiong/stackchan-adapters"
+Issues = "https://github.com/foxkiong/stackchan-adapters/issues"
+
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["stackchan_adapters*"]
+[tool.setuptools]
+packages = ["stackchan_adapters", "duitnow_emv"]
+
+[tool.setuptools.package-dir]
+stackchan_adapters = "stackchan_adapters"
+duitnow_emv = "duitnow_emv/duitnow_emv"
+
+[tool.setuptools.package-data]
+stackchan_adapters = ["py.typed"]
+duitnow_emv = ["py.typed"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests", "duitnow_emv/tests"]

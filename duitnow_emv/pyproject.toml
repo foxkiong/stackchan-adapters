@@ -3,16 +3,24 @@ name = "duitnow-emv"
 version = "0.1.0"
 description = "Pure-Python, zero-dependency EMVCo Merchant-Presented Mode (MPM) TLV & DuitNow QR payload builder/validator."
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = "MIT"
+authors = [{ name = "foxkiong" }]
 dependencies = []
 
+[project.urls]
+Homepage = "https://github.com/foxkiong/stackchan-adapters"
+Repository = "https://github.com/foxkiong/stackchan-adapters"
+
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["duitnow_emv*"]
+
+[tool.setuptools.package-data]
+duitnow_emv = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

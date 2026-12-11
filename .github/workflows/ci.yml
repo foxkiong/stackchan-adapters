@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install package with dev extras
+        run: |
+          python -m pip install --upgrade pip build
+          python -m pip install ".[dev]"
+
+      - name: Run unit tests
+        run: pytest -q
+
+      - name: Verify clean wheel build and standalone imports
+        run: |
+          python -m build --wheel --outdir dist-root .
+          python -m build --wheel --outdir dist-emv ./duitnow_emv
+          python -m venv .smoke-root
+          python -c "import os, subprocess; py = '.smoke-root/Scripts/python.exe' if os.name == 'nt' else '.smoke-root/bin/python'; whl = [f for f in os.listdir('dist-root') if f.endswith('.whl')][0]; subprocess.check_call([py, '-m', 'pip', 'install', '--no-cache-dir', os.path.join('dist-root', whl)]); subprocess.check_call([py, '-c', 'import stackchan_adapters, duitnow_emv; print(stackchan_adapters.__all__)'])"
+          python -m venv .smoke-emv
+          python -c "import os, subprocess; py = '.smoke-emv/Scripts/python.exe' if os.name == 'nt' else '.smoke-emv/bin/python'; whl = [f for f in os.listdir('dist-emv') if f.endswith('.whl')][0]; subprocess.check_call([py, '-m', 'pip', 'install', '--no-cache-dir', os.path.join('dist-emv', whl)]); subprocess.check_call([py, '-c', 'import duitnow_emv; print(duitnow_emv.__all__)'])"
