@@ -184,8 +184,8 @@ def strip_escpos_to_text(raw: bytes) -> str:
             i += 3
             continue
 
-        # Preserve printable text, UTF-8 multibyte bytes, newlines, and tabs
-        if b in (0x0A, 0x0D, 0x09) or b >= 0x20:
+        # Preserve printable text, UTF-8 multibyte bytes, newlines, and tabs (drop DEL 0x7F)
+        if b in (0x0A, 0x0D, 0x09) or (b >= 0x20 and b != 0x7F):
             out.append(b)
         i += 1
 
@@ -427,6 +427,36 @@ def parse_escpos_bill(
 BillCallback = Callable[[bytes, str, ParsedEscposBill | None], Awaitable[None]]
 
 
+def _escpos_status_replies(chunk: bytes) -> bytes:
+    """Build standard ESC/POS 'online + paper OK' replies for DLE EOT n / GS r n status probes."""
+    if not chunk or (0x10 not in chunk and 0x1D not in chunk):
+        return b""
+    out = bytearray()
+    n = len(chunk)
+    i = 0
+    while i + 2 < n:
+        b0, b1, b2 = chunk[i], chunk[i + 1], chunk[i + 2]
+        if b0 == 0x10 and b1 == 0x04:
+            # DLE EOT 1 (printer status) -> 0x16 (online); 2/3/4 (offline/error/paper) -> 0x12 (OK)
+            out.append(0x16 if b2 == 1 else 0x12)
+            i += 3
+            continue
+        if b0 == 0x1D and b1 == 0x72 and b2 in (1, 2, 49, 50):
+            # GS r n (transmit status: paper/drawer OK -> 0x00)
+            out.append(0x00)
+            i += 3
+            continue
+        i += 1
+    return bytes(out)
+
+
+def _is_status_probe_only(raw: bytes) -> bool:
+    """Return True if raw payload contains only ESC/POS status/init control bytes and no receipt content."""
+    if not raw or b"\x1dv0" in raw:
+        return False
+    return not strip_escpos_to_text(raw).strip()
+
+
 class VirtualEscposPrinterServer:
     """Async TCP port 9100 virtual Ethernet receipt/bill printer with optional physical printer pass-through."""
 
@@ -504,18 +534,34 @@ class VirtualEscposPrinterServer:
         peer_ip = str(peer[0]) if isinstance(peer, tuple) and peer else "unknown"
         buf = bytearray()
         try:
-            # Read until EOF or brief idle gap after first bytes arrive (handles persistent POS printer sockets)
-            first = await asyncio.wait_for(reader.read(4096), timeout=3.0)
+            # Read until EOF or idle gap; reply immediately to ESC/POS DLE EOT / GS r status probes
+            # so POS apps like Loyverse always see an online thermal printer with paper loaded.
+            first = await asyncio.wait_for(reader.read(4096), timeout=5.0)
             if first:
                 buf.extend(first)
+                reply = _escpos_status_replies(first)
+                if reply:
+                    writer.write(reply)
+                    await writer.drain()
                 while len(buf) < 256 * 1024:
+                    has_cut = b"\x1dV" in buf
+                    probe_only = _is_status_probe_only(bytes(buf))
+                    wait_s = (
+                        self.idle_read_timeout_s
+                        if has_cut
+                        else (max(self.idle_read_timeout_s, 1.5) if probe_only else max(self.idle_read_timeout_s, 0.8))
+                    )
                     try:
-                        chunk = await asyncio.wait_for(reader.read(4096), timeout=self.idle_read_timeout_s)
+                        chunk = await asyncio.wait_for(reader.read(4096), timeout=wait_s)
                     except asyncio.TimeoutError:
                         break
                     if not chunk:
                         break
                     buf.extend(chunk)
+                    reply = _escpos_status_replies(chunk)
+                    if reply:
+                        writer.write(reply)
+                        await writer.drain()
         except (asyncio.TimeoutError, ConnectionError, OSError):
             pass
         finally:
@@ -529,6 +575,8 @@ class VirtualEscposPrinterServer:
             return
 
         raw_bytes = bytes(buf)
+        if _is_status_probe_only(raw_bytes):
+            return
         # Forward raw ESC/POS bytes to physical thermal printer in background if configured
         if self.passthrough_host:
             asyncio.create_task(self._forward_passthrough(raw_bytes))
