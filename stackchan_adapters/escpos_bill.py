@@ -428,26 +428,74 @@ BillCallback = Callable[[bytes, str, ParsedEscposBill | None], Awaitable[None]]
 
 
 def _escpos_status_replies(chunk: bytes) -> bytes:
-    """Build standard ESC/POS 'online + paper OK' replies for DLE EOT n / GS r n status probes."""
-    if not chunk or (0x10 not in chunk and 0x1D not in chunk):
+    """Build standard ESC/POS 'online + paper OK' replies for status/ID/ASB probes, skipping raster data."""
+    if not chunk or (0x10 not in chunk and 0x1B not in chunk and 0x1D not in chunk):
         return b""
     out = bytearray()
     n = len(chunk)
     i = 0
-    while i + 2 < n:
-        b0, b1, b2 = chunk[i], chunk[i + 1], chunk[i + 2]
-        if b0 == 0x10 and b1 == 0x04:
+    while i < n:
+        b0 = chunk[i]
+        # Skip GS v 0 raster bitmaps so pixel bytes never trigger spurious replies
+        if b0 == 0x1D and i + 7 < n and chunk[i + 1] == 0x76 and chunk[i + 2] == 0x30:
+            xl, xh = chunk[i + 4], chunk[i + 5]
+            yl, yh = chunk[i + 6], chunk[i + 7]
+            i += 8 + (xl + (xh << 8)) * (yl + (yh << 8))
+            continue
+        if b0 == 0x10 and i + 2 < n and chunk[i + 1] == 0x04 and chunk[i + 2] in (1, 2, 3, 4):
             # DLE EOT 1 (printer status) -> 0x16 (online); 2/3/4 (offline/error/paper) -> 0x12 (OK)
-            out.append(0x16 if b2 == 1 else 0x12)
+            out.append(0x16 if chunk[i + 2] == 1 else 0x12)
             i += 3
             continue
-        if b0 == 0x1D and b1 == 0x72 and b2 in (1, 2, 49, 50):
+        if b0 == 0x1B and i + 1 < n and chunk[i + 1] == 0x76:
+            # ESC v (transmit paper sensor status -> 0x00 paper adequate)
+            out.append(0x00)
+            i += 2
+            continue
+        if b0 == 0x1B and i + 2 < n and chunk[i + 1] == 0x75:
+            # ESC u n (transmit peripheral status -> 0x00 OK)
+            out.append(0x00)
+            i += 3
+            continue
+        if b0 == 0x1D and i + 2 < n and chunk[i + 1] == 0x72 and chunk[i + 2] in (1, 2, 49, 50):
             # GS r n (transmit status: paper/drawer OK -> 0x00)
             out.append(0x00)
             i += 3
             continue
+        if b0 == 0x1D and i + 2 < n and chunk[i + 1] == 0x61 and chunk[i + 2] != 0:
+            # GS a n (enable Automatic Status Back -> 4-byte online + paper-adequate ASB packet)
+            out.extend(b"\x14\x00\x00\x0f")
+            i += 3
+            continue
+        if b0 == 0x1D and i + 2 < n and chunk[i + 1] == 0x49:
+            # GS I n (transmit printer ID)
+            out.append(0x20)
+            i += 3
+            continue
         i += 1
     return bytes(out)
+
+
+def _find_cut_end(buf: bytes) -> int:
+    """Return index immediately after the first complete GS V paper-cut command, or -1 if none."""
+    n = len(buf)
+    i = 0
+    while i < n:
+        b = buf[i]
+        if b == 0x1D and i + 1 < n:
+            cmd = buf[i + 1]
+            if cmd == 0x76 and i + 7 < n and buf[i + 2] == 0x30:
+                xl, xh = buf[i + 4], buf[i + 5]
+                yl, yh = buf[i + 6], buf[i + 7]
+                i += 8 + (xl + (xh << 8)) * (yl + (yh << 8))
+                continue
+            if cmd == 0x56 and i + 2 < n:
+                mode = buf[i + 2]
+                if mode in (65, 66, 0x41, 0x42):
+                    return (i + 4) if i + 3 < n else -1
+                return i + 3
+        i += 1
+    return -1
 
 
 def _is_status_probe_only(raw: bytes) -> bool:
@@ -466,21 +514,26 @@ class VirtualEscposPrinterServer:
         host: str = "0.0.0.0",
         port: int = 9100,
         on_job: BillCallback | None = None,
+        on_session: Callable[[dict[str, Any]], None] | None = None,
         passthrough_host: str = "",
         passthrough_port: int = 9100,
         idle_read_timeout_s: float = 0.35,
+        keepalive_timeout_s: float = 2.5,
         raster_ocr_fn: Callable[[bytes], str] | None = None,
     ) -> None:
         self.host = host
         self.port = port
         self.on_job = on_job
+        self.on_session = on_session
         self.passthrough_host = passthrough_host.strip()
         self.passthrough_port = int(passthrough_port or 9100)
         self.idle_read_timeout_s = idle_read_timeout_s
+        self.keepalive_timeout_s = keepalive_timeout_s
         self.raster_ocr_fn = raster_ocr_fn
         self._server: asyncio.AbstractServer | None = None
         self.bound_port: int = 0
         self.last_error: str = ""
+        self.last_session: dict[str, Any] | None = None
 
     @property
     def is_running(self) -> bool:
@@ -529,58 +582,11 @@ class VirtualEscposPrinterServer:
         except Exception:
             pass
 
-    async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        peer = writer.get_extra_info("peername")
-        peer_ip = str(peer[0]) if isinstance(peer, tuple) and peer else "unknown"
-        buf = bytearray()
-        try:
-            # Read until EOF or idle gap; reply immediately to ESC/POS DLE EOT / GS r status probes
-            # so POS apps like Loyverse always see an online thermal printer with paper loaded.
-            first = await asyncio.wait_for(reader.read(4096), timeout=5.0)
-            if first:
-                buf.extend(first)
-                reply = _escpos_status_replies(first)
-                if reply:
-                    writer.write(reply)
-                    await writer.drain()
-                while len(buf) < 256 * 1024:
-                    has_cut = b"\x1dV" in buf
-                    probe_only = _is_status_probe_only(bytes(buf))
-                    wait_s = (
-                        self.idle_read_timeout_s
-                        if has_cut
-                        else (max(self.idle_read_timeout_s, 1.5) if probe_only else max(self.idle_read_timeout_s, 0.8))
-                    )
-                    try:
-                        chunk = await asyncio.wait_for(reader.read(4096), timeout=wait_s)
-                    except asyncio.TimeoutError:
-                        break
-                    if not chunk:
-                        break
-                    buf.extend(chunk)
-                    reply = _escpos_status_replies(chunk)
-                    if reply:
-                        writer.write(reply)
-                        await writer.drain()
-        except (asyncio.TimeoutError, ConnectionError, OSError):
-            pass
-        finally:
-            writer.close()
-            try:
-                await writer.wait_closed()
-            except Exception:
-                pass
-
-        if not buf:
+    async def _dispatch_job(self, raw_bytes: bytes, peer_ip: str) -> None:
+        if not raw_bytes or _is_status_probe_only(raw_bytes):
             return
-
-        raw_bytes = bytes(buf)
-        if _is_status_probe_only(raw_bytes):
-            return
-        # Forward raw ESC/POS bytes to physical thermal printer in background if configured
         if self.passthrough_host:
             asyncio.create_task(self._forward_passthrough(raw_bytes))
-
         parsed = await asyncio.to_thread(
             parse_escpos_bill,
             raw_bytes,
@@ -590,6 +596,88 @@ class VirtualEscposPrinterServer:
         if self.on_job is not None:
             await self.on_job(raw_bytes, peer_ip, parsed)
 
+    async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        peer = writer.get_extra_info("peername")
+        peer_ip = str(peer[0]) if isinstance(peer, tuple) and peer else "unknown"
+        loop = asyncio.get_running_loop()
+        t0 = loop.time()
+        buf = bytearray()
+        total_rx = bytearray()
+        total_tx = bytearray()
+        dispatched_tasks: list[asyncio.Task[None]] = []
+        eof_reason = "empty"
+        try:
+            # Keep TCP socket open for POS keep-alive, post-print status checks, and back-to-back jobs.
+            while len(total_rx) < 512 * 1024:
+                if not total_rx:
+                    wait_s = 5.0
+                elif not buf:
+                    wait_s = self.keepalive_timeout_s
+                elif _is_status_probe_only(bytes(buf)):
+                    wait_s = max(self.idle_read_timeout_s, 1.5)
+                else:
+                    wait_s = max(self.idle_read_timeout_s, 0.8)
+
+                try:
+                    chunk = await asyncio.wait_for(reader.read(4096), timeout=wait_s)
+                except asyncio.TimeoutError:
+                    eof_reason = "idle_timeout"
+                    break
+                if not chunk:
+                    eof_reason = "client_eof"
+                    break
+
+                total_rx.extend(chunk)
+                buf.extend(chunk)
+
+                reply = _escpos_status_replies(chunk)
+                if reply:
+                    total_tx.extend(reply)
+                    writer.write(reply)
+                    await writer.drain()
+
+                # Dispatch completed ticket immediately at GS V cut while keeping the socket alive
+                while True:
+                    cut_end = _find_cut_end(bytes(buf))
+                    if cut_end <= 0:
+                        break
+                    job_bytes = bytes(buf[:cut_end])
+                    del buf[:cut_end]
+                    if not _is_status_probe_only(job_bytes):
+                        dispatched_tasks.append(asyncio.create_task(self._dispatch_job(job_bytes, peer_ip)))
+        except (ConnectionError, OSError) as exc:
+            eof_reason = f"conn_err:{type(exc).__name__}"
+        finally:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:
+                pass
+
+        if total_rx:
+            session_info = {
+                "peer_ip": peer_ip,
+                "rx_bytes": len(total_rx),
+                "tx_bytes": len(total_tx),
+                "duration_ms": round((loop.time() - t0) * 1000.0, 1),
+                "eof_reason": eof_reason,
+                "jobs_cut": len(dispatched_tasks),
+                "rx_hex_head": bytes(total_rx[:48]).hex(),
+                "rx_hex_tail": bytes(total_rx[-48:]).hex(),
+                "tx_hex": bytes(total_tx[:32]).hex(),
+            }
+            self.last_session = session_info
+            if self.on_session is not None:
+                try:
+                    self.on_session(session_info)
+                except Exception:
+                    pass
+
+        if buf and not _is_status_probe_only(bytes(buf)):
+            await self._dispatch_job(bytes(buf), peer_ip)
+        if dispatched_tasks:
+            await asyncio.gather(*dispatched_tasks, return_exceptions=True)
+
     def get_status(self) -> dict[str, Any]:
         return {
             "running": self.is_running,
@@ -597,4 +685,5 @@ class VirtualEscposPrinterServer:
             "port": self.bound_port or self.port,
             "passthrough": f"{self.passthrough_host}:{self.passthrough_port}" if self.passthrough_host else "",
             "last_error": self.last_error,
+            "last_session": self.last_session,
         }
